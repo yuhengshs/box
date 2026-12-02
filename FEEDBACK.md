@@ -12,12 +12,8 @@ report in full before it leaves your machine.
 
 ## How it works
 
-- The agent drafts a report by writing a small JSON file into `box-feedback/` in its own temporary
-  folder, which every profile already lets it write. It gets no new tool and no new access, and it
-  cannot send anything.
-- The packs that come with `box` do not ask their agent to draft reports yet. That guidance comes
-  in a later version, with the address that reports go to. Until then, a draft appears only when
-  you ask your agent to write one into that folder.
+- The agent drafts a report by writing a small file into its own temporary folder, which every
+  profile already lets it write. It gets no new tool and no new access, and it cannot send anything.
 - When the run ends, `box` checks each file against the report's limits and moves it into a queue
   outside the box. It removes a file that is not a report, keeps at most 3 reports from one
   run, and counts a repeat of a report that is waiting or sent in place of queuing it again. A
@@ -47,9 +43,10 @@ report in full before it leaves your machine.
 `box` writes your home folder as `~` in every field, so a path under it does not hold your user
 name.
 `box` adds nothing else: no prompts, agent output, file contents, profile or policy text, or
-environment. `box` replaces text that looks like a known kind of credential with `[redacted]`.
-The agent writes the rest freely, so read a draft before you send it, and edit or discard it when
-it says more than you want to share.
+environment. The agent is told to leave secrets and file contents out, and `box` replaces text
+that looks like a known kind of credential with `[redacted]`. The agent writes the rest freely,
+so read a draft before you send it, and edit or discard it when it says more than you want to
+share.
 
 ## How long we keep the data
 
