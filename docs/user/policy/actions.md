@@ -185,13 +185,20 @@ a program. Each nested command, such as the one `find -exec` or `xargs` runs, is
 
 On `shell:spawn`, `program` holds the first word after expansion. `git` and `/usr/bin/git` are two
 values of `program` for one binary, and `program_path` is the same for both. A `forbid` on a spawned
-program also compares `program_path`, as in
-`context.input.program == "git" || context.input.program_path like "*/git"`. The `program_path`
-half matches a typed path only when the file that runs has that name. When the name on `PATH` is a
-link to a file with another name, compare that file's path as well. In a rule that also names
-`shell:exec`, which carries no `program_path`, read it behind a guard, as
+program compares the name, the typed path, and the file that runs:
+
+```text
+context.input.program == "git" || context.input.program like "*/git" ||
+context.input.program_path like "*/git"
+```
+
+The comparison on `program_path` misses a link to a file with another name, as `npm` can be, and the
+pattern on `program` matches the typed path of that link. To cover the linked file under its own
+name, compare that file's path as well. In a rule that also names `shell:exec`, which carries no
+`program_path`, read it behind a guard, as
 `(context.input has program_path && context.input.program_path like "*/git")`. A `forbid` on
-`shell:spawn` that compares `program` and not `program_path` loads with a warning.
+`shell:spawn` that compares `program` with a name, and neither of the other two, loads with a
+warning.
 
 `credential_reads` covers these credential stores under the operator's home: `~/.aws`, `~/.ssh`,
 `~/.gnupg`, `~/.netrc`, `~/.docker`, `~/.kube`, `~/.config/gcloud`, `~/.config/google-chrome`,

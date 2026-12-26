@@ -287,7 +287,8 @@ a failure with no later pass, or once the last pass is more than an hour old, it
 @description("Run the tests first.")
 forbid (principal, action == Box::Action::"shell:spawn", resource)
 when {
-  (context.input.program == "git" || context.input.program_path like "*/git") &&
+  (context.input.program == "git" || context.input.program like "*/git" ||
+   context.input.program_path like "*/git") &&
   context.input has arg1 && context.input.arg1 == "commit"
 }
 unless temporal {
@@ -1074,15 +1075,17 @@ when { context.input.program == "/bin/rm" };
 rule @id("no_bin_rm") compares context.input.program with "/bin/rm", which matches only a first word spelled that way; compare context.input.program_path to match the resolved binary
 ```
 
-The second is a `forbid` on `shell:spawn` that compares `program` and not `program_path`. On
-`shell:spawn`, `program` holds the first word after expansion, so the rule matches `git` and misses
-`/usr/bin/git`. `program_path` is the same for every spelling of one file, so add a comparison of
-it beside the one on `program`, as in
-`context.input.program == "git" || context.input.program_path like "*/git"`. The warning shows that
-comparison behind `context.input has program_path`. The guard is needed only when the rule also
-names an action that carries no `program_path`, such as `shell:exec`. A comparison that the rule
-negates, in an `unless` clause or with `!=` or `!`, or a pattern that starts with a wildcard,
-prints no warning:
+The second is a `forbid` on `shell:spawn` that compares `program` with a name, and compares neither
+the typed path nor `program_path`. On `shell:spawn`, `program` holds the first word after expansion,
+so the rule matches `git` and misses `/usr/bin/git`. Add both comparisons beside the first:
+`context.input.program like "*/git"` matches a typed path, also when it is a link to a file with
+another name, and `context.input.program_path like "*/git"` matches the file that runs, also when
+the typed name is another one. The warning shows the comparison of `program_path` behind
+`context.input has program_path`. The guard is needed only when the rule also names an action that
+carries no `program_path`, such as `shell:exec`. Either comparison clears the warning, and the
+pattern on `program` prints no warning of its own beside the name. A comparison that the rule
+negates, in an `unless` clause or with `!=` or `!`, or a pattern that starts with a wildcard, does
+not print this warning:
 
 ```text
 @id("no_git")
@@ -1091,7 +1094,7 @@ when { context.input.program == "git" };
 ```
 
 ```text
-rule @id("no_git") forbids a shell:spawn by context.input.program and not context.input.program_path; program holds the first word after expansion, so another spelling of the same program compares differently; add a comparison of context.input.program_path, the resolved file, beside it, as in context.input.program == "git" || (context.input has program_path && context.input.program_path like "*/git")
+rule @id("no_git") forbids a shell:spawn by context.input.program and not context.input.program_path; program holds the first word after expansion, so another spelling of the same program compares differently; add comparisons of a typed path and of context.input.program_path, the resolved file, beside it, as in context.input.program == "git" || context.input.program like "*/git" || (context.input has program_path && context.input.program_path like "*/git")
 ```
 
 A pattern that names the operator's home after a wildcard may match nothing:

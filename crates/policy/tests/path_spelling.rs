@@ -367,8 +367,9 @@ fn a_spawn_forbid_on_program_alone_warns_and_the_program_path_form_forbids_every
     assert!(!spawns(&engine, "/usr/bin/curl"));
 }
 
-/// The rule the warning advises names the program by its bare name and by its resolved file, so it
-/// holds however the program is spelled and wherever it is installed.
+/// The rule the warning advises names the program by its bare name, by a typed path, and by its
+/// resolved file, so it holds however the program is spelled, wherever it is installed, and when the
+/// name is a link to a file with another name.
 #[test]
 fn a_spawn_forbid_on_the_name_or_the_resolved_file_denies_every_spelling_and_install() {
     let home = Home::new();
@@ -378,7 +379,10 @@ fn a_spawn_forbid_on_the_name_or_the_resolved_file_denies_every_spelling_and_ins
             r#"permit(principal == Box::Agent::"self", action == Box::Action::"shell:spawn", resource);
             @id("no_git")
             forbid(principal, action == Box::Action::"shell:spawn", resource)
-            when { context.input.program == "git" || context.input.program_path like "*/git" };"#,
+            when {
+              context.input.program == "git" || context.input.program like "*/git" ||
+              context.input.program_path like "*/git"
+            };"#,
         )
         .expect("the advised rule loads");
     assert!(engine.warnings().is_empty(), "{:?}", engine.warnings());
@@ -408,6 +412,8 @@ fn a_spawn_forbid_on_the_name_or_the_resolved_file_denies_every_spelling_and_ins
             "/opt/homebrew/Cellar/git/2.47.1/bin/git",
         ),
         ("git", "/nix/store/abc-git-2.47.1/bin/git"),
+        ("/usr/local/bin/git", "/usr/local/lib/git/git-cli.js"),
+        ("g", "/usr/bin/git"),
     ] {
         assert!(
             !spawns(program, program_path),
@@ -444,8 +450,8 @@ fn the_comparison_the_spawn_warning_advises_loads_over_both_shell_actions() {
     );
     assert!(
         engine.warnings()[0].to_string().contains(
-            "context.input.program == \"git\" || (context.input has program_path && \
-             context.input.program_path like \"*/git\")"
+            "context.input.program == \"git\" || context.input.program like \"*/git\" || \
+             (context.input has program_path && context.input.program_path like \"*/git\")"
         ),
         "{}",
         engine.warnings()[0]
@@ -462,7 +468,7 @@ fn the_comparison_the_spawn_warning_advises_loads_over_both_shell_actions() {
                     r#"@id("no_git")
                     forbid(principal, {scope}, resource)
                     when {{
-                      context.input.program == "git" ||
+                      context.input.program == "git" || context.input.program like "*/git" ||
                       (context.input has program_path && context.input.program_path like "*/git")
                     }};"#
                 ),
@@ -491,6 +497,14 @@ fn a_spawn_forbid_counts_a_program_comparison_by_the_parity_of_its_negations() {
         (r#"when { !(!(!(context.input.program == "git"))) }"#, false),
         (r#"unless { context.input.program != "git" }"#, true),
         (r#"unless { !(context.input.program == "git") }"#, true),
+        (
+            r#"when { context.input.program == "git" || context.input.program like "*/git" }"#,
+            false,
+        ),
+        (
+            r#"when { context.input.program == "git" && !(context.input.program like "*git") }"#,
+            true,
+        ),
         (
             r#"when { context.input.program like "g*" } unless { context.input.program == "gh" }"#,
             true,

@@ -136,8 +136,9 @@ pub enum PolicyWarning {
         /// Both rules, by `@id` when each has one, and why the budget may be inert.
         finding: String,
     },
-    /// A `forbid` on `shell:spawn` compares `program`, the first word after expansion, and not
-    /// `program_path`, so another spelling of the same program compares differently.
+    /// A `forbid` on `shell:spawn` compares `program`, the first word after expansion, and neither
+    /// a pattern such as `*/git` nor `program_path`, so another spelling of the same program
+    /// compares differently.
     SpawnForbidOnProgramAlone {
         /// The rule, by `@id` when it has one.
         rule: String,
@@ -219,10 +220,11 @@ impl std::fmt::Display for PolicyWarning {
                 formatter,
                 "{rule} forbids a shell:spawn by context.input.{PROGRAM} and not \
                  context.input.{PROGRAM_PATH}; {PROGRAM} holds the first word after expansion, so \
-                 another spelling of the same program compares differently; add a comparison of \
-                 context.input.{PROGRAM_PATH}, the resolved file, beside it, as in \
-                 context.input.{PROGRAM} == \"git\" || (context.input has {PROGRAM_PATH} && \
-                 context.input.{PROGRAM_PATH} like \"*/git\")"
+                 another spelling of the same program compares differently; add comparisons of a \
+                 typed path and of context.input.{PROGRAM_PATH}, the resolved file, beside it, as \
+                 in context.input.{PROGRAM} == \"git\" || context.input.{PROGRAM} like \"*/git\" \
+                 || (context.input has {PROGRAM_PATH} && context.input.{PROGRAM_PATH} like \
+                 \"*/git\")"
             ),
         }
     }
@@ -321,19 +323,26 @@ pub(crate) fn judge_naming(
                 &mut negated,
             );
         }
-        let names_program = |comparisons: &[(String, Comparison)]| {
-            comparisons
-                .iter()
-                .filter(|(name, comparison)| {
-                    name == PROGRAM
-                        && !matches!(comparison, Comparison::Like(elements)
-                            if elements.first() == Some(&PatternElement::Wildcard))
-                })
-                .count()
+        let compares_program = |from_wildcard: bool| {
+            let count = |comparisons: &[(String, Comparison)]| {
+                comparisons
+                    .iter()
+                    .filter(|(name, comparison)| {
+                        name == PROGRAM
+                            && from_wildcard
+                                == matches!(comparison, Comparison::Like(elements)
+                                    if elements.first() == Some(&PatternElement::Wildcard))
+                    })
+                    .count()
+            };
+            count(&found.comparisons) > count(&negated.comparisons)
         };
-        if policy.effect() == cedar_policy::Effect::Forbid
+        let forbids_name = policy.effect() == cedar_policy::Effect::Forbid
             && names_spawn(policy)
-            && names_program(&found.comparisons) > names_program(&negated.comparisons)
+            && compares_program(false);
+        let forbids_name_and_path = forbids_name && compares_program(true);
+        if forbids_name
+            && !forbids_name_and_path
             && !found
                 .comparisons
                 .iter()
@@ -345,6 +354,14 @@ pub(crate) fn judge_naming(
             let finding = match (scope.checks(&attribute), comparison) {
                 (Some(checks), Comparison::Equals(literal)) => {
                     judge_literal(&attribute, &literal, &homes, checks)
+                }
+                // Beside a comparison of the name, the pattern adds the path spellings on purpose.
+                (Some(_), Comparison::Like(elements))
+                    if forbids_name_and_path
+                        && attribute == PROGRAM
+                        && elements.first() == Some(&PatternElement::Wildcard) =>
+                {
+                    Finding::Sound
                 }
                 (Some(checks), Comparison::Like(elements)) => {
                     judge_pattern(&attribute, &elements, &homes, &pattern_homes, checks)
@@ -2244,9 +2261,10 @@ mod tests {
                 assert_eq!(warnings[0].code(), diagnostics::Code::P0105);
                 assert!(
                     warnings[0].to_string().ends_with(
-                        "add a comparison of context.input.program_path, the resolved file, \
-                         beside it, as in context.input.program == \"git\" || (context.input has \
-                         program_path && context.input.program_path like \"*/git\")"
+                        "add comparisons of a typed path and of context.input.program_path, the \
+                         resolved file, beside it, as in context.input.program == \"git\" || \
+                         context.input.program like \"*/git\" || (context.input has program_path \
+                         && context.input.program_path like \"*/git\")"
                     ),
                     "{}",
                     warnings[0]
